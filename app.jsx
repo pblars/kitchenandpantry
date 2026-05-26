@@ -258,7 +258,7 @@ Respond ONLY with a JSON array, no preamble, no markdown fences. Each object:
   "nutrition": { "calories": int, "protein": int, "carbs": int, "fat": int }
 }`;
 
-  const res = await fetch("/api/claude", {
+  const res = await fetch("/.netlify/functions/claude", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
@@ -297,7 +297,7 @@ Respond ONLY with a JSON object, no preamble, no markdown fences:
   "nutrition": { "calories": int, "protein": int, "carbs": int, "fat": int }
 }`;
 
-  const res = await fetch("/api/claude", {
+  const res = await fetch("/.netlify/functions/claude", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
@@ -348,7 +348,7 @@ ${days.map((d) => `  "${d}": { ${mealTypes.map((m) => `"${m}": {"name": "...", "
 }
 Short ingredient lists (main items only, no quantities). No cooking steps or prep times.`;
 
-    const res = await fetch("/api/claude", {
+    const res = await fetch("/.netlify/functions/claude", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -358,18 +358,32 @@ Short ingredient lists (main items only, no quantities). No cooking steps or pre
       }),
     });
     const data = await res.json();
-    const text = data.content
+    let text = (data.content || [])
       .filter((b) => b.type === "text")
       .map((b) => b.text)
       .join("")
       .replace(/```json|```/g, "")
       .trim();
-    return JSON.parse(text);
+    // Be tolerant: if the model added any stray prose, grab the outermost JSON object.
+    if (text && text[0] !== "{") {
+      const first = text.indexOf("{");
+      const last = text.lastIndexOf("}");
+      if (first !== -1 && last !== -1 && last > first) text = text.slice(first, last + 1);
+    }
+    try {
+      return JSON.parse(text);
+    } catch (e) {
+      return {}; // a bad chunk shouldn't kill the whole week
+    }
   };
 
-  // Run all chunks concurrently, then merge into one week object.
-  const results = await Promise.all(chunks.map((days) => fetchChunk(days)));
-  return Object.assign({}, ...results);
+  // Run all chunks concurrently; tolerate any single chunk failing.
+  const settled = await Promise.allSettled(chunks.map((days) => fetchChunk(days)));
+  const merged = Object.assign({}, ...settled.map((s) => (s.status === "fulfilled" ? s.value : {})));
+  if (Object.keys(merged).length === 0) {
+    throw new Error("No days could be generated");
+  }
+  return merged;
 }
 
 const PROTEIN_OPTIONS = ["Chicken", "Beef", "Pork", "Fish", "Eggs", "Beans / legumes", "Turkey"];
@@ -402,7 +416,7 @@ function parseMealJSON(data) {
 }
 
 async function extractRecipeFromImage(base64, mediaType) {
-  const res = await fetch("/api/claude", {
+  const res = await fetch("/.netlify/functions/claude", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
@@ -423,7 +437,7 @@ async function extractRecipeFromImage(base64, mediaType) {
 }
 
 async function extractRecipeFromText(recipeText) {
-  const res = await fetch("/api/claude", {
+  const res = await fetch("/.netlify/functions/claude", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
@@ -1387,7 +1401,7 @@ function ImportDialog({ onClose, onExtracted }) {
 
             {mode === "photo" ? (
               <div className="import-photo">
-                <input ref={fileRef} type="file" accept="image/*" capture="environment" onChange={onFile} style={{ display: "none" }} />
+                <input ref={fileRef} type="file" accept="image/*" onChange={onFile} style={{ display: "none" }} />
                 {preview ? (
                   <div className="photo-preview">
                     <img src={preview} alt="recipe" />
@@ -1517,7 +1531,7 @@ function RecipeView({ meal, household, avoidList, onClose, onRate, onEdit, onSet
             <div className="meal-photo recipe-hero-img" style={{ backgroundImage: `url(${meal.photo})` }} role="img" aria-label={meal.name} />
             <button className="ghost-btn recipe-close" onClick={onClose}><X size={18} /></button>
             <div className="recipe-hero-photo-actions">
-              <input ref={photoRef} type="file" accept="image/*" capture="environment" style={{ display: "none" }}
+              <input ref={photoRef} type="file" accept="image/*" style={{ display: "none" }}
                 onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) onSetPhoto(meal.id, f); }} />
               <button className="photo-btn" onClick={() => photoRef.current?.click()}><Camera size={14} /> Change photo</button>
               <button className="photo-btn" onClick={() => onClearPhoto(meal.id)}><X size={13} /> Remove</button>
@@ -1608,7 +1622,7 @@ function RecipeView({ meal, household, avoidList, onClose, onRate, onEdit, onSet
           <div className="recipe-foot-actions">
             {!meal.photo && (
               <>
-                <input ref={photoRef} type="file" accept="image/*" capture="environment" style={{ display: "none" }}
+                <input ref={photoRef} type="file" accept="image/*" style={{ display: "none" }}
                   onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) onSetPhoto(meal.id, f); }} />
                 <button className="text-btn" onClick={() => photoRef.current?.click()}><Camera size={14} /> Add photo</button>
               </>
