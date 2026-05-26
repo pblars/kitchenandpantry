@@ -1,0 +1,16 @@
+# Netlify configuration for The Family Table
+
+[build]
+  # No build step — the site is plain static files plus a serverless function.
+  publish = "."
+  functions = "netlify/functions"
+
+[functions]
+  # Node 18+ gives us a global fetch() in the function.
+  node_bundler = "esbuild"
+
+# Friendly short path: /api/claude -> the function
+[[redirects]]
+  from = "/api/claude"
+  to = "/.netlify/functions/claude"
+  status = 200
