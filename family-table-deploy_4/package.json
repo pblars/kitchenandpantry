@@ -1,0 +1,9 @@
+{
+  "name": "family-table",
+  "version": "1.0.0",
+  "private": true,
+  "description": "The Family Table — a weekly meal planner with nutrition and grocery lists.",
+  "engines": {
+    "node": ">=18"
+  }
+}
