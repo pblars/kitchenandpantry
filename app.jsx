@@ -406,12 +406,19 @@ Respond ONLY with a JSON object, no preamble, no markdown fences:
 Use the recipe's actual quantities and steps. If something isn't present, make a sensible estimate or use null/empty.`;
 
 function parseMealJSON(data) {
-  const text = data.content
+  let text = ((data && data.content) || [])
     .filter((b) => b.type === "text")
     .map((b) => b.text)
     .join("")
     .replace(/```json|```/g, "")
     .trim();
+  // Tolerate stray prose: slice to the outermost JSON object.
+  if (text && text[0] !== "{") {
+    const first = text.indexOf("{");
+    if (first !== -1) text = text.slice(first);
+  }
+  const lastBrace = text.lastIndexOf("}");
+  if (lastBrace !== -1) text = text.slice(0, lastBrace + 1);
   return JSON.parse(text);
 }
 
@@ -421,7 +428,7 @@ async function extractRecipeFromImage(base64, mediaType) {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
       model: "claude-sonnet-4-6",
-      max_tokens: 1000,
+      max_tokens: 4000,
       messages: [
         {
           role: "user",
@@ -442,7 +449,7 @@ async function extractRecipeFromText(recipeText) {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
       model: "claude-sonnet-4-6",
-      max_tokens: 1000,
+      max_tokens: 4000,
       messages: [
         { role: "user", content: `${EXTRACT_INSTRUCTION}\n\nRecipe:\n${recipeText}` },
       ],
@@ -1352,9 +1359,26 @@ function ImportDialog({ onClose, onExtracted }) {
     setError(null);
     const reader = new FileReader();
     reader.onload = () => {
-      const result = reader.result;
-      setPreview(result);
-      setFileData({ base64: result.split(",")[1], mediaType: file.type });
+      // Downscale before sending — full-res phone photos make the request too large.
+      const img = new Image();
+      img.onload = () => {
+        const maxW = 1500; // enough resolution to read recipe text clearly
+        const scale = Math.min(1, maxW / img.width);
+        const canvas = document.createElement("canvas");
+        canvas.width = Math.round(img.width * scale);
+        canvas.height = Math.round(img.height * scale);
+        const ctx = canvas.getContext("2d");
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        const dataUrl = canvas.toDataURL("image/jpeg", 0.85);
+        setPreview(dataUrl);
+        setFileData({ base64: dataUrl.split(",")[1], mediaType: "image/jpeg" });
+      };
+      img.onerror = () => {
+        // Fallback: send original if it can't be drawn
+        setPreview(reader.result);
+        setFileData({ base64: reader.result.split(",")[1], mediaType: file.type });
+      };
+      img.src = reader.result;
     };
     reader.readAsDataURL(file);
   };
